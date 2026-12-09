@@ -595,6 +595,32 @@
 <script src="js/social.js"></script>
 <script src="js/call.js"></script>
 <script src="js/main.js"></script>
+<!-- ═══════════ AUTO about:blank ═══════════ -->
+<script>
+(function () {
+  let opened = false;
 
+  function openBlank() {
+    if (opened) return;
+    opened = true;
+    try {
+      const win = window.open('about:blank', '_blank');
+      if (win) win.opener = null; // detach opener for safety
+    } catch (e) {
+      console.warn('Could not open about:blank:', e);
+    }
+    document.removeEventListener('click', openBlank, true);
+    document.removeEventListener('keydown', openBlank, true);
+    document.removeEventListener('touchstart', openBlank, true);
+  }
+
+  // Fires on the first click / keypress / tap (e.g. the "Enter Syni" button)
+  document.addEventListener('click', openBlank, true);
+  document.addEventListener('keydown', openBlank, true);
+  document.addEventListener('touchstart', openBlank, true);
+})();
+</script>
+</body>
+</html>
 </body>
 </html>
