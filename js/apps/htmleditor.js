@@ -16,7 +16,7 @@ window.getHtmlEditorHTML = function(){
     '  </style>\n' +
     '</head>\n' +
     '<body>\n' +
-    '  <h1>Hello from Syni-OS</h1>\n' +
+    '  <h1>Hello from Syni-OS 👋</h1>\n' +
     '  <script>console.log("It runs!");<\/script>\n' +
     '</body>\n' +
     '</html>\n';
@@ -77,7 +77,7 @@ window.getHtmlEditorHTML = function(){
 '  <div class="he-toast" id="he-toast"></div>',
 '<script>',
 '  var STORAGE_KEY = "syni_htmleditor_code";',
-'  var STARTER = ' + JSON.stringify(starter) + ';',
+'  var STARTER = ' + JSON.stringify(starter).replace(/</g, "\\x3C") + ';',
 '  var code = document.getElementById("he-code");',
 '  var previewPane = document.getElementById("he-preview-pane");',
 '  var statEl = document.getElementById("he-stat");',
