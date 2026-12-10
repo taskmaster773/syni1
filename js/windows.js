@@ -36,6 +36,7 @@ window.openWindow = function(id){
   getPS5EmuHTML().then(function(html){ f.srcdoc = html; });
 }
       else if(id === 'term')  f.srcdoc = getSpotifyHTML();
+      else if(id === 'htmleditor') f.srcdoc = getHtmlEditorHTML();
       else if(id === 'proxy') f.srcdoc = getProxyBrowserHTML();
       else if(id === 'shared') f.srcdoc = getSharedDesktopHTML();
       else if(id === 'browser'){
