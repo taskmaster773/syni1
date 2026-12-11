@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SYNI Browser — Scramjet Test</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#0a0a0d; color:#f5f5f7;
+    font-family:'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+  #shell { display:flex; flex-direction:column; height:100%; }
+  #topbar { display:flex; align-items:center; gap:8px; padding:10px 12px;
+    background:#101216; border-bottom:1px solid #222; }
+  #back, #fwd, #reload { width:32px; height:32px; border-radius:8px; border:none;
+    background:#1a1d23; color:#aaa; cursor:pointer; font-size:14px; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center; }
+  #back:hover, #fwd:hover, #reload:hover { background:#252932; color:#fff; }
+  #url { flex:1; height:36px; background:#0a0a0d; border:1px solid #2a2d34;
+    border-radius:8px; padding:0 14px; color:#fff; font-size:13px; outline:none; }
+  #url:focus { border-color:#4a4d54; background:#0d0d11; }
+  #go { height:36px; padding:0 18px; border-radius:8px; border:none; background:#fff;
+    color:#000; font-weight:700; font-size:13px; cursor:pointer; flex-shrink:0; }
+  #go:hover { opacity:0.9; }
+  #status { height:24px; display:flex; align-items:center; padding:0 14px;
+    background:#0d0f13; border-bottom:1px solid #1a1d23; font-size:11px;
+    color:#666; font-family:'JetBrains Mono', monospace; }
+  #status.ok { color:#6dc486; }
+  #status.err { color:#d4656a; }
+  #frame-host { flex:1; position:relative; background:#fff; }
+  #sj-frame { width:100%; height:100%; border:none; display:block; }
+  #overlay { position:absolute; inset:0; display:flex; align-items:center;
+    justify-content:center; background:#0a0a0d; color:#666; font-size:14px;
+    z-index:10; transition:opacity 0.3s; }
+  #overlay.hidden { opacity:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="shell">
+  <div id="topbar">
+    <button id="back" title="Back">‹</button>
+    <button id="fwd" title="Forward">›</button>
+    <button id="reload" title="Reload">⟳</button>
+    <input id="url" type="text" placeholder="Enter URL or search…" autocomplete="off" spellcheck="false">
+    <button id="go">Go</button>
+  </div>
+  <div id="status">Initializing Scramjet…</div>
+  <div id="frame-host">
+    <div id="overlay">Loading proxy engine…</div>
+    <iframe id="sj-frame"
+      sandbox="allow-forms allow-modals allow-popups allow-presentation allow-same-origin allow-scripts allow-downloads">
+    </iframe>
+  </div>
+</div>
+
+<script type="module">
+const statusEl = document.getElementById("status");
+const overlay  = document.getElementById("overlay");
+const urlInput = document.getElementById("url");
+const iframe   = document.getElementById("sj-frame");
+
+function setStatus(msg, cls = "") {
+  statusEl.textContent = msg;
+  statusEl.className = cls;
+}
+function fail(msg) {
+  setStatus("ERROR: " + msg, "err");
+  overlay.textContent = msg;
+  overlay.classList.remove("hidden");
+  console.error("[SYNI-BROWSER]", msg);
+}
+
+(async function boot() {
+  try {
+    // --- 0. Environment sanity ---
+    if (!crossOriginIsolated) {
+      return fail("crossOriginIsolated is false — server is missing COOP/COEP headers.");
+    }
+    if (!("serviceWorker" in navigator)) {
+      return fail("Service workers not supported in this browser.");
+    }
+
+    // --- 1. Register the Scramjet service worker ---
+    setStatus("Registering service worker…");
+    const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise(res =>
+        navigator.serviceWorker.addEventListener("controllerchange", res, { once: true })
+      );
+    }
+    setStatus("Service worker active: " + navigator.serviceWorker.controller.scriptURL, "ok");
+
+    // --- 2. Build transport (Wisp) ---
+    setStatus("Loading transport…");
+    const { default: LibcurlClient } = await import("/libcurl/index.mjs");
+    const wispUrl = (location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/wisp/";
+    const transport = new LibcurlClient({ wisp: wispUrl });
+
+    // --- 3. Create the controller ---
+    setStatus("Creating Scramjet controller…");
+    const { Controller } = await import("/scram/scramjet-controller.js");
+    const controller = new Controller({
+      serviceworker: navigator.serviceWorker.controller,
+      transport,
+    });
+    await controller.wait();
+    setStatus("Controller ready — proxy engine live.", "ok");
+    overlay.classList.add("hidden");
+
+    // --- 4. Create the frame bound to our iframe ---
+    const frame = controller.createFrame(iframe, {
+      plugins: [
+        new $scramjetUtils.UrlWatcherPlugin(url => {
+          if (url) urlInput.value = url;
+        }),
+        new $scramjetUtils.HttpCachePlugin(),
+      ],
+    });
+
+    // --- 5. Navigation helpers ---
+    function normalize(raw) {
+      let u = raw.trim();
+      if (!u) return null;
+      const looksLikeUrl = /^https?:\/\//i.test(u) || /^[\w-]+(\.[\w-]+)+/.test(u);
+      if (!looksLikeUrl) {
+        return "https://www.google.com/search?q=" + encodeURIComponent(u);
+      }
+      if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+      return u;
+    }
+
+    function navigate(raw) {
+      const u = normalize(raw);
+      if (!u) return;
+      setStatus("Navigating: " + u);
+      try {
+        frame.go(u);
+        setStatus("Loaded: " + u, "ok");
+      } catch (e) {
+        fail("Navigation failed: " + e.message);
+      }
+    }
+
+    document.getElementById("go").onclick = () => navigate(urlInput.value);
+    urlInput.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); navigate(urlInput.value); }
+    });
+    document.getElementById("reload").onclick = () => {
+      if (urlInput.value) navigate(urlInput.value);
+    };
+    document.getElementById("back").onclick = () => { try { frame.back(); } catch (e) {} };
+    document.getElementById("fwd").onclick  = () => { try { frame.forward(); } catch (e) {} };
+
+    // --- 6. Start page ---
+    navigate("https://example.com");
+
+  } catch (err) {
+    fail(err && err.message ? err.message : String(err));
+  }
+})();
+</script>
+</body>
+</html>
